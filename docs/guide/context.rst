@@ -644,6 +644,13 @@ use the :meth:`~translations.context.Context.reset` method.
 This resets the translations on the :ref:`translatable fields \
 <models.Translatable.TranslatableMeta.fields>` of the context's purview.
 
+After you call ``save()`` or ``refresh_from_db()`` on an instance,
+``reset()`` restores the values you last saved or reloaded. If you use
+``save(update_fields=...)`` or ``refresh_from_db(fields=...)``, only the
+specified fields get new default values. For example, after
+``europe.save(update_fields=['name'])``, ``reset()`` keeps the saved name
+and restores the original value of ``europe.denonym``.
+
 .. testsetup:: Context.reset.1
 
    create_doc_samples(translations=True)
