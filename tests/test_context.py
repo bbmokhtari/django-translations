@@ -1,10 +1,65 @@
 from tests.test_case import TranslationTestCase
+from django.db.models.signals import post_save
 from django.utils.translation import override
 
 from translations.context import Context
 
 from sample.models import Continent
 from sample.utils import create_samples
+
+
+class ContextResetTest(TranslationTestCase):
+    """Reset translated instances after saving or refreshing them."""
+
+    def setUp(self):
+        create_samples(
+            continent_names=['europe'],
+            continent_fields=['name', 'denonym'],
+            langs=['de']
+        )
+        self.europe = Continent.objects.translate('de').get(code='EU')
+
+    def test_reset_in_post_save(self):
+        def reset(instance, **kwargs):
+            with Context(instance) as context:
+                instance.name = 'Europa'
+                context.reset()
+
+        post_save.connect(reset, sender=Continent)
+        self.addCleanup(post_save.disconnect, reset, sender=Continent)
+        self.europe.name = 'New Europe'
+        self.europe.denonym = 'New European'
+        with self.assertNumQueries(1):
+            self.europe.save()
+
+        self.assertEqual(self.europe.name, 'New Europe')
+        self.assertEqual(self.europe.denonym, 'New European')
+
+    def test_reset_after_partial_save(self):
+        self.europe.name = 'New Europe'
+        with self.assertNumQueries(1):
+            self.europe.save(update_fields=['name'])
+            Context(self.europe).reset()
+
+        self.assertEqual(self.europe.name, 'New Europe')
+        self.assertEqual(self.europe.denonym, 'European')
+
+    def test_reset_after_refresh(self):
+        Continent.objects.filter(code='EU').update(name='New Europe')
+        with self.assertNumQueries(1):
+            self.europe.refresh_from_db()
+            Context(self.europe).reset()
+
+        self.assertEqual(self.europe.name, 'New Europe')
+
+    def test_reset_after_partial_refresh(self):
+        Continent.objects.filter(code='EU').update(name='New Europe')
+        with self.assertNumQueries(1):
+            self.europe.refresh_from_db(fields=['name'])
+            Context(self.europe).reset()
+
+        self.assertEqual(self.europe.name, 'New Europe')
+        self.assertEqual(self.europe.denonym, 'European')
 
 
 class ContextTest(TranslationTestCase):

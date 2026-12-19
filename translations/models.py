@@ -1,6 +1,7 @@
 """This module contains the models for the Translations app."""
 
 from django.db import models
+from django.db.models.signals import post_save
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey, \
@@ -63,6 +64,16 @@ class Translation(models.Model):
         verbose_name_plural = _('translations')
 
 
+def _update_default_translatable_fields(instance, update_fields, **kwargs):
+    """Keep existing contexts in sync with saved or refreshed fields."""
+    defaults = getattr(instance, '_default_translatable_fields', {})
+    for field in defaults:
+        if update_fields is not None and field not in update_fields:
+            continue
+        if field in instance.__dict__:  # Skip deferred fields.
+            defaults[field] = getattr(instance, field)
+
+
 class Translatable(models.Model):
     """An abstract model which provides custom translation functionalities."""
     objects = TranslatableQuerySet.as_manager()
@@ -83,6 +94,18 @@ class Translatable(models.Model):
         """
 
         fields = None
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        # Connect early so application post_save receivers can call reset().
+        post_save.connect(_update_default_translatable_fields, sender=cls)
+
+    def refresh_from_db(self, using=None, fields=None, *args, **kwargs):
+        """Refresh the default values of the reloaded fields."""
+        if fields is not None:
+            fields = list(fields)
+        super().refresh_from_db(using, fields, *args, **kwargs)
+        _update_default_translatable_fields(self, fields)
 
     @classmethod
     def get_translatable_fields(cls):
